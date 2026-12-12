@@ -609,32 +609,24 @@ public class GseGenerator : IGenerator
 
   void ParseAndSaveController()
   {
-    var supportedCons = appInfoModel.ControllerInfo
-      .Where(con =>
-        supported_controllers_types.Contains(con.ControllerType.ToLowerInvariant())
-        && con.EnabledBranches.Any(br => br.Equals("default", StringComparison.OrdinalIgnoreCase))
-      );
-    if (!supportedCons.Any())
+    // some apps enable their config only for "public" or a beta branch, not "default"
+    static bool IsMainBranch(ControllerInfoModel info) => info.EnabledBranches.Any(br =>
+      br.Equals("default", StringComparison.OrdinalIgnoreCase)
+      || br.Equals("public", StringComparison.OrdinalIgnoreCase)
+    );
+
+    // main branch configs first, then the most prefered controller type
+    var con = appInfoModel.ControllerInfo
+      .Where(c => supported_controllers_types.Contains(c.ControllerType.ToLowerInvariant()))
+      .OrderBy(c => IsMainBranch(c) ? 0 : 1)
+      .ThenBy(c => Array.IndexOf(supported_controllers_types, c.ControllerType.ToLowerInvariant()))
+      .FirstOrDefault();
+    if (con is null)
     {
       return;
     }
 
-    // find the most prefered controller type
-    JsonObject? con = default;
-    foreach (var item in supported_controllers_types)
-    {
-      foreach (var supportedCon in supportedCons)
-      {
-        if (supportedCon.ControllerType.Equals(item, StringComparison.OrdinalIgnoreCase))
-        {
-          con = supportedCon.VdfData;
-          break;
-        }
-      }
-    }
-    con ??= supportedCons.First().VdfData; // if nothing found just get the 1st one
-
-    SaveControllerVdfObj(con);
+    SaveControllerVdfObj(con.VdfData);
 
   }
 
