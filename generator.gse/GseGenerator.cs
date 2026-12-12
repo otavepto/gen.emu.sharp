@@ -48,8 +48,6 @@ public class GseGenerator : IGenerator
 
   string settingsFolder = string.Empty;
   string controllerFolder = string.Empty;
-  string modsFolder = string.Empty;
-  string modsImagesFolder = string.Empty;
   string achievementsImagesFolder = string.Empty;
   string achievementsImagesLockedFolder = string.Empty;
 
@@ -103,8 +101,6 @@ public class GseGenerator : IGenerator
 
     settingsFolder = Path.Combine(baseFolder, "steam_settings");
     controllerFolder = Path.Combine(settingsFolder, "controller");
-    modsFolder = Path.Combine(settingsFolder, "mods");
-    modsImagesFolder = Path.Combine(settingsFolder, "mod_images");
     achievementsImagesFolder = Path.Combine(settingsFolder, ACHIEVEMENT_IMAGE_FOLDER_NAME);
     achievementsImagesLockedFolder = Path.Combine(achievementsImagesFolder, ACHIEVEMENT_IMAGE_LOCKED_FOLDER_NAME);
 
@@ -181,8 +177,6 @@ public class GseGenerator : IGenerator
 
     settingsFolder = string.Empty;
     controllerFolder = string.Empty;
-    modsFolder = string.Empty;
-    modsImagesFolder = string.Empty;
     achievementsImagesFolder = string.Empty;
     achievementsImagesLockedFolder = string.Empty;
 
