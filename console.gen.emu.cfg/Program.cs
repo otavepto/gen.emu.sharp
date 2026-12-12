@@ -180,7 +180,7 @@ async Task OnlineLoginAsync()
   // otherwise we won't get any callbacks/callresults
   UserStatsCustomHandler.RegisterHandler(Client.Instance.GetSteamClient);
 
-  var res = await Auth.Instance.LoginAsync(ToolArgs.Instance.GetOptions.Username, ToolArgs.Instance.GetOptions.Password, ToolArgs.Instance.GetOptions.AnonLogin).ConfigureAwait(false);
+  var res = await Auth.Instance.LoginAsync(ToolArgs.Instance.GetOptions.Username, ToolArgs.Instance.GetOptions.Password, ToolArgs.Instance.GetOptions.AnonLogin, ToolArgs.Instance.GetOptions.QrLogin).ConfigureAwait(false);
 
   Log.Instance.Write(Log.Kind.Info, "Connected!");
 

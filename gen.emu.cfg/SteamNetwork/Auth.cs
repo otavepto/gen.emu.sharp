@@ -9,6 +9,7 @@ using System.Text.Json;
 using SteamKit2.Authentication;
 using System.Globalization;
 using common.utils;
+using QRCoder;
 
 namespace gen.emu.cfg.SteamNetwork;
 
@@ -55,6 +56,7 @@ public class Auth
   string? username;
   string? password;
   bool anonUser;
+  bool qrLogin;
 
   string? storedRefreshToken;
   string? storedAccountName;
@@ -176,7 +178,7 @@ public class Auth
     }
   }
 
-  public async Task<SteamUser.LoggedOnCallback> LoginAsync(string? username, string? password, bool anon = false)
+  public async Task<SteamUser.LoggedOnCallback> LoginAsync(string? username, string? password, bool anon = false, bool qr = false)
   {
     if (isRunning)
     {
@@ -191,6 +193,7 @@ public class Auth
     this.username = username;
     this.password = password;
     anonUser = anon;
+    qrLogin = qr;
     if (!anon)
     {
       LoadAccountCreds(username);
@@ -261,6 +264,7 @@ public class Auth
     username = null;
     password = null;
     anonUser = false;
+    qrLogin = false;
   }
 
 
@@ -454,9 +458,29 @@ public class Auth
 
   async Task<AuthPollResult?> AttemptCleanLogin(string? guardData)
   {
+    // the console authenticator blocks on stdin for Steam Guard codes, which never comes without a console
+    IAuthenticator authenticator = Console.IsInputRedirected
+      ? new NonInteractiveAuthenticator()
+      : new UserConsoleAuthenticator();
+
+    if (qrLogin)
+    {
+      var qrSession = await Client.Instance.GetSteamClient.Authentication.BeginAuthSessionViaQRAsync(new AuthSessionDetails
+      {
+        IsPersistentSession = PERSISTENT_LOGIN,
+        Authenticator = authenticator,
+      }).ConfigureAwait(false);
+
+      // Steam refreshes the challenge from time to time, the old code stops working then
+      qrSession.ChallengeURLChanged = () => PrintQrCode(qrSession.ChallengeURL);
+      PrintQrCode(qrSession.ChallengeURL);
+
+      return await qrSession.PollingWaitForResultAsync().ConfigureAwait(false);
+    }
+
     if (string.IsNullOrEmpty(username) || string.IsNullOrEmpty(password))
     {
-      throw new InvalidOperationException("Empty username or password");
+      throw new InvalidOperationException("No stored login for this account, login with -u <name> -p <password>, or with --qr using the Steam mobile app");
     }
 
     // Begin authenticating via credentials
@@ -469,16 +493,48 @@ public class Auth
       // See NewGuardData comment below
       GuardData = guardData,
 
-      /// <see cref="UserConsoleAuthenticator"/> is the default authenticator implemention provided by SteamKit
-      /// for ease of use which blocks the thread and asks for user input to enter the code.
-      /// However, if you require special handling (e.g. you have the TOTP secret and can generate codes on the fly),
-      /// you can implement your own <see cref="SteamKit2.Authentication.IAuthenticator"/>.
-      Authenticator = new UserConsoleAuthenticator(),
+      Authenticator = authenticator,
     }).ConfigureAwait(false);
 
     // Starting polling Steam for authentication response
     var pollResponse = await authSession.PollingWaitForResultAsync().ConfigureAwait(false);
     return pollResponse;
+  }
+
+  static void PrintQrCode(string url)
+  {
+    using var qrGenerator = new QRCodeGenerator();
+    using var qrCodeData = qrGenerator.CreateQrCode(url, QRCodeGenerator.ECCLevel.L);
+    using var qrCode = new AsciiQRCode(qrCodeData);
+    // the block characters get garbled with the default code page when the output is redirected
+    Console.OutputEncoding = Encoding.UTF8;
+    Console.WriteLine();
+    Console.WriteLine("Scan this QR code with the Steam mobile app to login:");
+    foreach (var line in qrCode.GetLineByLineGraphic(1, drawQuietZones: true))
+    {
+      Console.WriteLine(line);
+    }
+    // lets a calling program draw the QR code itself
+    Console.WriteLine($"QR code link: {url}");
+    Console.WriteLine();
+  }
+
+  // used when there is no console to type a Steam Guard code into, a mobile app confirmation still works
+  sealed class NonInteractiveAuthenticator : IAuthenticator
+  {
+    static Task<string> NoConsole() => throw new InvalidOperationException(
+      "Steam Guard code needed, but there is no console to type it in. Run the tool in a terminal, or login with --qr"
+    );
+
+    public Task<string> GetDeviceCodeAsync(bool previousCodeWasIncorrect) => NoConsole();
+
+    public Task<string> GetEmailCodeAsync(string email, bool previousCodeWasIncorrect) => NoConsole();
+
+    public Task<bool> AcceptDeviceConfirmationAsync()
+    {
+      Console.WriteLine("Confirm the login in the Steam mobile app");
+      return Task.FromResult(true);
+    }
   }
 
   void StoreNewLoginData(AuthPollResult? pollResponse)
