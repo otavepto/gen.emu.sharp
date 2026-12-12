@@ -1179,8 +1179,10 @@ public class GseGenerator : IGenerator
     List<JsonObject> achs = [];
     foreach (var ach in achsModels.OrderBy(ach => ach.Id))
     {
+      // no data means the icon was never downloaded (offline, --noachicon, failed download, stats schema tool),
+      // so it won't be written to disk and the default icon must be referenced instead
       string iconUnlockedName;
-      if (string.IsNullOrEmpty(ach.IconUnlocked.Name))
+      if (string.IsNullOrEmpty(ach.IconUnlocked.Name) || ach.IconUnlocked.Data.Count == 0)
       {
         iconUnlockedName = DEFAULT_ACH_ICON_RSRC_UNLOCKED;
         needDefaultIconUnlocked = true;
@@ -1191,7 +1193,7 @@ public class GseGenerator : IGenerator
       }
 
       string iconLockedName;
-      if (string.IsNullOrEmpty(ach.IconLocked.Name))
+      if (string.IsNullOrEmpty(ach.IconLocked.Name) || ach.IconLocked.Data.Count == 0)
       {
         iconLockedName = DEFAULT_ACH_ICON_RSRC_LOCKED;
         needDefaultIconLocked = true;
