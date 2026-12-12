@@ -454,10 +454,26 @@ public class GseGenerator : IGenerator
     // and decide the appropriate action to take
 
     var paths = new HashSet<string>();
-    // if we have overrides then only use them
-    if (ufs.SaveFileOverrides.Count > 0)
+    // overrides only replace the save files whose root they target, the others are kept as they are
+    foreach (var saveFile in ufs.SaveFiles)
     {
-      foreach (var ufsOverride in ufs.SaveFileOverrides)
+      var saveFileOverrides = ufs.SaveFileOverrides
+        .Where(ov => saveFile.Root.Equals(ov.RootOriginal, StringComparison.OrdinalIgnoreCase))
+        .ToList();
+      if (saveFileOverrides.Count == 0)
+      {
+        string newPath = $"{{::{saveFile.Root.Trim()}::}}";
+        string pathAfterRoot = SanitizePath(saveFile.PathAfterRoot.Replace("\\", "/", StringComparison.Ordinal));
+        if (!string.IsNullOrEmpty(pathAfterRoot))
+        {
+          newPath += $"/{pathAfterRoot}";
+        }
+
+        paths.Add(FixupVars(newPath));
+        continue;
+      }
+
+      foreach (var ufsOverride in saveFileOverrides)
       {
         // start by "ufs_override.root_new"/"ufs_override.path_after_root_new"
         string overrideBasePath = $"{{::{ufsOverride.RootNew.Trim()}::}}";
@@ -467,9 +483,6 @@ public class GseGenerator : IGenerator
           overrideBasePath += $"/{pathAfterRootNew}";
         }
 
-        var saveFilesToOverride = ufs.SaveFiles
-          .Where(save => save.Root.Equals(ufsOverride.RootOriginal, StringComparison.OrdinalIgnoreCase));
-        foreach (var saveFile in saveFilesToOverride)
         {
           // don't sanitize "save_file.path_after_root" yet, we need to find and replace substrings
           string pathAfterRootOriginal = saveFile.PathAfterRoot.Replace("\\", "/", StringComparison.Ordinal);
@@ -510,20 +523,6 @@ public class GseGenerator : IGenerator
 
           paths.Add(FixupVars(newPath));
         }
-      }
-    }
-    else // otherwise (no overrides) use all relevant UFS entries
-    {
-      foreach (var saveFile in ufs.SaveFiles)
-      {
-        string newPath = $"{{::{saveFile.Root.Trim()}::}}";
-        string pathAfterRoot = SanitizePath(saveFile.PathAfterRoot.Replace("\\", "/", StringComparison.Ordinal));
-        if (!string.IsNullOrEmpty(pathAfterRoot))
-        {
-          newPath += $"/{pathAfterRoot}";
-        }
-
-        paths.Add(FixupVars(newPath));
       }
     }
 
