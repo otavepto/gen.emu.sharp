@@ -156,12 +156,25 @@ public class GseGenerator : IGenerator
 
   public Task Cleanup()
   {
-    if (iniFiles.Count > 0)
+    try
     {
-      Directory.CreateDirectory(settingsFolder);
-      iniFiles.WriteAllFiles(settingsFolder);
+      if (iniFiles.Count > 0)
+      {
+        Directory.CreateDirectory(settingsFolder);
+        iniFiles.WriteAllFiles(settingsFolder);
+      }
+    }
+    finally
+    {
+      // always reset, otherwise the next app would get this app's ini entries
+      ResetState();
     }
 
+    return Task.CompletedTask;
+  }
+
+  void ResetState()
+  {
     appInfoModel = null!;
 
     extraInfoFolder = string.Empty;
@@ -176,8 +189,6 @@ public class GseGenerator : IGenerator
     supportedLangs.Clear();
 
     iniFiles.Clear();
-
-    return Task.CompletedTask;
   }
 
 
