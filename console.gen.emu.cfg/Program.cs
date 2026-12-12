@@ -65,14 +65,28 @@ if (ToolArgs.Instance.GetOptions.VerboseLogging)
   Log.Instance.Write(Log.Kind.Debug, $"verbose logging is on!");
 }
 
+string baseFolder = Utils.GetExeDir(ToolArgs.Instance.GetOptions.UseRelativeOutputDir);
+
+if (ToolArgs.Instance.GetOptions.Logout)
+{
+  Auth.Instance.Init(baseFolder);
+  if (Auth.Instance.Logout(ToolArgs.Instance.GetOptions.Username))
+  {
+    Log.Instance.Write(Log.Kind.Success, "Stored login data deleted");
+  }
+  else
+  {
+    Log.Instance.Write(Log.Kind.Warning, "No stored login data found");
+  }
+  return;
+}
+
 if (ToolArgs.Instance.GetAppIds.Count == 0)
 {
   throw new ArgumentException($"No valid appids were provided");
 }
 
 bool isRestoreFromBackup = ToolArgs.Instance.GetOptions.RestoreFromBackup || ToolArgs.Instance.GetOptions.IsOfflineMode;
-
-string baseFolder = Utils.GetExeDir(ToolArgs.Instance.GetOptions.UseRelativeOutputDir);
 
 if (!ToolArgs.Instance.GetOptions.IsOfflineMode)
 {

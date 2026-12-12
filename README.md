@@ -3,6 +3,9 @@ A rewrite of the [generate_emu_config](https://gitlab.com/Mr_Goldberg/goldberg_e
 
 ## Changes
 * Login credentials are retained for later login attempts inside the folder `credentials/`, avoiding the need to login each time the tool is used
+  * one folder per account, pick it with `-u <name>`, otherwise the last used account is taken
+  * on Windows the files are protected with DPAPI, so they only work for the same Windows user on the same PC
+  * `--logout` (optionally with `-u <name>`) deletes the stored data
 * Generate all possbile schemas for [Achievement Watcher](https://github.com/xan105/Achievement-Watcher) by xan105
 * Automatically find the IDs of top reviewers and use them to query for the stats/achievements schema
 * Extend built-in owners IDs by adding them to a file called `top_owners_ids.txt`, each ID on a separate line

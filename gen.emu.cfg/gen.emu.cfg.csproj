@@ -26,4 +26,8 @@
     <ProjectReference Include="..\gen.emu.types\gen.emu.types.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="11.0.1" />
+  </ItemGroup>
+
 </Project>
