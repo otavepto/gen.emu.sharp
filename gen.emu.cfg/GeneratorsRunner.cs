@@ -33,24 +33,14 @@ public class GeneratorsRunner
       Log.Instance.EndSteps(lglvsetup);
       if (setupSucceeded)
       {
-        if (!setupSucceeded)
-        {
-          Log.Instance.Write(Log.Kind.Warning, $"Skipping this generator");
-          break;
-        }
-
         var lglvapp = Log.Instance.StartSteps($"Generating for appid {app.AppId}");
         await RunOnAppAsync(gen, app).ConfigureAwait(false);
         Log.Instance.EndSteps(lglvapp);
 
+        // a failed cleanup only affects this generator, the next ones still run
         var lglvclean = Log.Instance.StartSteps($"Cleaning up");
-        bool cleanupSucceeded = await RunCleanupAsync(gen).ConfigureAwait(false);
+        await RunCleanupAsync(gen).ConfigureAwait(false);
         Log.Instance.EndSteps(lglvclean);
-        if (!cleanupSucceeded)
-        {
-          Log.Instance.Write(Log.Kind.Warning, $"Skipping this generator");
-          break;
-        }
       }
       else
       {
