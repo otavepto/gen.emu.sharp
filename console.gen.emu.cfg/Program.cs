@@ -23,6 +23,19 @@ IGenerator[] generators = [
   new MediaAssetsGenerator(),
 ];
 
+// started without any arguments (e.g. double click): show the GUI instead
+if (args.Length == 0)
+{
+  GuiLauncher.Run();
+  return;
+}
+
+// a calling program reads our output, use UTF-8 so app names etc. arrive intact
+if (Console.IsOutputRedirected)
+{
+  Console.OutputEncoding = Encoding.UTF8;
+}
+
 ToolArgs.Instance.ParseCmdline(args);
 
 if (!string.IsNullOrEmpty(ToolArgs.Instance.HelpText))
@@ -65,14 +78,28 @@ if (ToolArgs.Instance.GetOptions.VerboseLogging)
   Log.Instance.Write(Log.Kind.Debug, $"verbose logging is on!");
 }
 
+string baseFolder = Utils.GetExeDir(ToolArgs.Instance.GetOptions.UseRelativeOutputDir);
+
+if (ToolArgs.Instance.GetOptions.Logout)
+{
+  Auth.Instance.Init(baseFolder);
+  if (Auth.Instance.Logout(ToolArgs.Instance.GetOptions.Username))
+  {
+    Log.Instance.Write(Log.Kind.Success, "Stored login data deleted");
+  }
+  else
+  {
+    Log.Instance.Write(Log.Kind.Warning, "No stored login data found");
+  }
+  return;
+}
+
 if (ToolArgs.Instance.GetAppIds.Count == 0)
 {
   throw new ArgumentException($"No valid appids were provided");
 }
 
 bool isRestoreFromBackup = ToolArgs.Instance.GetOptions.RestoreFromBackup || ToolArgs.Instance.GetOptions.IsOfflineMode;
-
-string baseFolder = Utils.GetExeDir(ToolArgs.Instance.GetOptions.UseRelativeOutputDir);
 
 if (!ToolArgs.Instance.GetOptions.IsOfflineMode)
 {
@@ -166,7 +193,9 @@ async Task OnlineLoginAsync()
   // otherwise we won't get any callbacks/callresults
   UserStatsCustomHandler.RegisterHandler(Client.Instance.GetSteamClient);
 
-  var res = await Auth.Instance.LoginAsync(ToolArgs.Instance.GetOptions.Username, ToolArgs.Instance.GetOptions.Password, ToolArgs.Instance.GetOptions.AnonLogin).ConfigureAwait(false);
+  Auth.Instance.ReadCodesFromStdin = ToolArgs.Instance.GetOptions.CodesFromStdin;
+  var password = ToolArgs.Instance.GetOptions.Password ?? Environment.GetEnvironmentVariable(Auth.PASSWORD_ENV_VAR);
+  var res = await Auth.Instance.LoginAsync(ToolArgs.Instance.GetOptions.Username, password, ToolArgs.Instance.GetOptions.AnonLogin, ToolArgs.Instance.GetOptions.QrLogin).ConfigureAwait(false);
 
   Log.Instance.Write(Log.Kind.Info, "Connected!");
 
@@ -244,7 +273,12 @@ async Task GetAllAppInfoAsync(AppInfoModel appModel)
     Log.Instance.Write(Log.Kind.Debug, $"skipping top reviewers");
   }
 
-  if (!ToolArgs.Instance.GetOptions.SkipStatsAndAchievements && !isRestoreFromBackup)
+  if (ToolArgs.Instance.GetOptions.AnonLogin && !ToolArgs.Instance.GetOptions.SkipStatsAndAchievements && !isRestoreFromBackup)
+  {
+    // Steam never answers the stats schema request of an anonymous account, every owner ID would just time out
+    Log.Instance.Write(Log.Kind.Warning, $"skipping stats & achievements schema, anonymous logins can't get it");
+  }
+  else if (!ToolArgs.Instance.GetOptions.SkipStatsAndAchievements && !isRestoreFromBackup)
   {
     await GetStatsAndAchievementsSchemaAsync(appModel).ConfigureAwait(false);
   }

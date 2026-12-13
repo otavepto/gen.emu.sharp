@@ -22,6 +22,18 @@ public class ToolArgs
       HelpText = "login password")]
     public string? Password { get; private set; } = null;
 
+    [Option("qr", Default = false, Required = false,
+      HelpText = "when a new login is needed, login by scanning a QR code with the Steam mobile app instead of -u/-p")]
+    public bool QrLogin { get; private set; }
+
+    [Option("codes-from-stdin", Default = false, Required = false, Hidden = true,
+      HelpText = "for other programs running the tool: ask for Steam Guard codes with a marker line and read them from stdin")]
+    public bool CodesFromStdin { get; private set; }
+
+    [Option("logout", Default = false, Required = false,
+      HelpText = "delete the stored login data of the account given with -u, or of the last used account, then exit")]
+    public bool Logout { get; private set; }
+
     [Option("anon", Default = false, Required = false,
       HelpText = "login as an anonymous account, these have very limited access and cannot get all app details")]
     public bool AnonLogin { get; private set; }

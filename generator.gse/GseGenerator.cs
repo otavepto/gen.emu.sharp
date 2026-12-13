@@ -48,8 +48,6 @@ public class GseGenerator : IGenerator
 
   string settingsFolder = string.Empty;
   string controllerFolder = string.Empty;
-  string modsFolder = string.Empty;
-  string modsImagesFolder = string.Empty;
   string achievementsImagesFolder = string.Empty;
   string achievementsImagesLockedFolder = string.Empty;
 
@@ -103,8 +101,6 @@ public class GseGenerator : IGenerator
 
     settingsFolder = Path.Combine(baseFolder, "steam_settings");
     controllerFolder = Path.Combine(settingsFolder, "controller");
-    modsFolder = Path.Combine(settingsFolder, "mods");
-    modsImagesFolder = Path.Combine(settingsFolder, "mod_images");
     achievementsImagesFolder = Path.Combine(settingsFolder, ACHIEVEMENT_IMAGE_FOLDER_NAME);
     achievementsImagesLockedFolder = Path.Combine(achievementsImagesFolder, ACHIEVEMENT_IMAGE_LOCKED_FOLDER_NAME);
 
@@ -156,28 +152,37 @@ public class GseGenerator : IGenerator
 
   public Task Cleanup()
   {
-    if (iniFiles.Count > 0)
+    try
     {
-      Directory.CreateDirectory(settingsFolder);
-      iniFiles.WriteAllFiles(settingsFolder);
+      if (iniFiles.Count > 0)
+      {
+        Directory.CreateDirectory(settingsFolder);
+        iniFiles.WriteAllFiles(settingsFolder);
+      }
+    }
+    finally
+    {
+      // always reset, otherwise the next app would get this app's ini entries
+      ResetState();
     }
 
+    return Task.CompletedTask;
+  }
+
+  void ResetState()
+  {
     appInfoModel = null!;
 
     extraInfoFolder = string.Empty;
 
     settingsFolder = string.Empty;
     controllerFolder = string.Empty;
-    modsFolder = string.Empty;
-    modsImagesFolder = string.Empty;
     achievementsImagesFolder = string.Empty;
     achievementsImagesLockedFolder = string.Empty;
 
     supportedLangs.Clear();
 
     iniFiles.Clear();
-
-    return Task.CompletedTask;
   }
 
 
@@ -454,10 +459,26 @@ public class GseGenerator : IGenerator
     // and decide the appropriate action to take
 
     var paths = new HashSet<string>();
-    // if we have overrides then only use them
-    if (ufs.SaveFileOverrides.Count > 0)
+    // overrides only replace the save files whose root they target, the others are kept as they are
+    foreach (var saveFile in ufs.SaveFiles)
     {
-      foreach (var ufsOverride in ufs.SaveFileOverrides)
+      var saveFileOverrides = ufs.SaveFileOverrides
+        .Where(ov => saveFile.Root.Equals(ov.RootOriginal, StringComparison.OrdinalIgnoreCase))
+        .ToList();
+      if (saveFileOverrides.Count == 0)
+      {
+        string newPath = $"{{::{saveFile.Root.Trim()}::}}";
+        string pathAfterRoot = SanitizePath(saveFile.PathAfterRoot.Replace("\\", "/", StringComparison.Ordinal));
+        if (!string.IsNullOrEmpty(pathAfterRoot))
+        {
+          newPath += $"/{pathAfterRoot}";
+        }
+
+        paths.Add(FixupVars(newPath));
+        continue;
+      }
+
+      foreach (var ufsOverride in saveFileOverrides)
       {
         // start by "ufs_override.root_new"/"ufs_override.path_after_root_new"
         string overrideBasePath = $"{{::{ufsOverride.RootNew.Trim()}::}}";
@@ -467,9 +488,6 @@ public class GseGenerator : IGenerator
           overrideBasePath += $"/{pathAfterRootNew}";
         }
 
-        var saveFilesToOverride = ufs.SaveFiles
-          .Where(save => save.Root.Equals(ufsOverride.RootOriginal, StringComparison.OrdinalIgnoreCase));
-        foreach (var saveFile in saveFilesToOverride)
         {
           // don't sanitize "save_file.path_after_root" yet, we need to find and replace substrings
           string pathAfterRootOriginal = saveFile.PathAfterRoot.Replace("\\", "/", StringComparison.Ordinal);
@@ -510,20 +528,6 @@ public class GseGenerator : IGenerator
 
           paths.Add(FixupVars(newPath));
         }
-      }
-    }
-    else // otherwise (no overrides) use all relevant UFS entries
-    {
-      foreach (var saveFile in ufs.SaveFiles)
-      {
-        string newPath = $"{{::{saveFile.Root.Trim()}::}}";
-        string pathAfterRoot = SanitizePath(saveFile.PathAfterRoot.Replace("\\", "/", StringComparison.Ordinal));
-        if (!string.IsNullOrEmpty(pathAfterRoot))
-        {
-          newPath += $"/{pathAfterRoot}";
-        }
-
-        paths.Add(FixupVars(newPath));
       }
     }
 
@@ -609,32 +613,24 @@ public class GseGenerator : IGenerator
 
   void ParseAndSaveController()
   {
-    var supportedCons = appInfoModel.ControllerInfo
-      .Where(con =>
-        supported_controllers_types.Contains(con.ControllerType.ToLowerInvariant())
-        && con.EnabledBranches.Any(br => br.Equals("default", StringComparison.OrdinalIgnoreCase))
-      );
-    if (!supportedCons.Any())
+    // some apps enable their config only for "public" or a beta branch, not "default"
+    static bool IsMainBranch(ControllerInfoModel info) => info.EnabledBranches.Any(br =>
+      br.Equals("default", StringComparison.OrdinalIgnoreCase)
+      || br.Equals("public", StringComparison.OrdinalIgnoreCase)
+    );
+
+    // main branch configs first, then the most prefered controller type
+    var con = appInfoModel.ControllerInfo
+      .Where(c => supported_controllers_types.Contains(c.ControllerType.ToLowerInvariant()))
+      .OrderBy(c => IsMainBranch(c) ? 0 : 1)
+      .ThenBy(c => Array.IndexOf(supported_controllers_types, c.ControllerType.ToLowerInvariant()))
+      .FirstOrDefault();
+    if (con is null)
     {
       return;
     }
 
-    // find the most prefered controller type
-    JsonObject? con = default;
-    foreach (var item in supported_controllers_types)
-    {
-      foreach (var supportedCon in supportedCons)
-      {
-        if (supportedCon.ControllerType.Equals(item, StringComparison.OrdinalIgnoreCase))
-        {
-          con = supportedCon.VdfData;
-          break;
-        }
-      }
-    }
-    con ??= supportedCons.First().VdfData; // if nothing found just get the 1st one
-
-    SaveControllerVdfObj(con);
+    SaveControllerVdfObj(con.VdfData);
 
   }
 
@@ -1187,8 +1183,10 @@ public class GseGenerator : IGenerator
     List<JsonObject> achs = [];
     foreach (var ach in achsModels.OrderBy(ach => ach.Id))
     {
+      // no data means the icon was never downloaded (offline, --noachicon, failed download, stats schema tool),
+      // so it won't be written to disk and the default icon must be referenced instead
       string iconUnlockedName;
-      if (string.IsNullOrEmpty(ach.IconUnlocked.Name))
+      if (string.IsNullOrEmpty(ach.IconUnlocked.Name) || ach.IconUnlocked.Data.Count == 0)
       {
         iconUnlockedName = DEFAULT_ACH_ICON_RSRC_UNLOCKED;
         needDefaultIconUnlocked = true;
@@ -1199,7 +1197,7 @@ public class GseGenerator : IGenerator
       }
 
       string iconLockedName;
-      if (string.IsNullOrEmpty(ach.IconLocked.Name))
+      if (string.IsNullOrEmpty(ach.IconLocked.Name) || ach.IconLocked.Data.Count == 0)
       {
         iconLockedName = DEFAULT_ACH_ICON_RSRC_LOCKED;
         needDefaultIconLocked = true;

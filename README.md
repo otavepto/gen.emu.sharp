@@ -3,10 +3,27 @@ A rewrite of the [generate_emu_config](https://gitlab.com/Mr_Goldberg/goldberg_e
 
 ## Changes
 * Login credentials are retained for later login attempts inside the folder `credentials/`, avoiding the need to login each time the tool is used
+  * one folder per account, pick it with `-u <name>`, otherwise the last used account is taken
+  * on Windows the files are protected with DPAPI, so they only work for the same Windows user on the same PC
+  * `--logout` (optionally with `-u <name>`) deletes the stored data
+  * `--qr` (optional) logs in by scanning a QR code with the Steam mobile app instead of using `-u`/`-p`
+  * without a console (e.g. started by another program) the tool fails with a clear message instead of waiting for a Steam Guard code, a confirmation in the Steam mobile app still works
 * Generate all possbile schemas for [Achievement Watcher](https://github.com/xan105/Achievement-Watcher) by xan105
 * Automatically find the IDs of top reviewers and use them to query for the stats/achievements schema
 * Extend built-in owners IDs by adding them to a file called `top_owners_ids.txt`, each ID on a separate line
 * Download various media assets for each app: backgrounds, icons, screenshots, inventory items images, ...
+
+## GUI
+Start `console.gen.emu.cfg` without any arguments (e.g. by double clicking it) to get a window instead of the console:
+
+![GUI after a run](docs/gui.png)
+
+* enter the AppIDs, tick the options and press `Generate`, the log is shown in the window
+* login with a stored account, a password (Steam Guard codes are asked in a dialog) or a QR code shown in the window
+* `Log out` deletes the stored login of the account
+* after a run, a button per app opens its generated `steam_settings` folder
+
+The GUI runs the same exe with the matching command line for every run, so the results are the same as with the console.
 
 ## Example
 * console.gen.emu.cfg
