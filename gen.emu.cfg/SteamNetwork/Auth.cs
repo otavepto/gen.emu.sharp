@@ -9,6 +9,7 @@ using System.Text.Json;
 using SteamKit2.Authentication;
 using System.Globalization;
 using common.utils;
+using QRCoder;
 
 namespace gen.emu.cfg.SteamNetwork;
 
@@ -20,7 +21,12 @@ public class Auth
   const string CRED_FILENAME_GUARD_DATA = "guard";
   const string CRED_FILENAME_REFRESH_TOKEN = "refresh_tk";
   const string CRED_FILENAME_ACCOUNT_NAME = "acname";
+  const string CRED_FILENAME_LAST_ACCOUNT = "last_account";
 
+  // files protected with the Windows Data Protection API (DPAPI), bound to the current Windows user
+  const string DPAPI_PREFIX = "dpapi:";
+
+  // only used for the old files and on non-Windows systems, where DPAPI isn't available
   const string SALT = "9enFFFe40FFFcf9"; // gen.emu.cfg
   const string CRED_FILE_PASSWORD =
     @"g9qg6DEamBB8zzjMSnDSeUQcd6599hLwv0rEDtJGRDo53fhoDLW0EVKFvTWXkfXQ9aMqOwLCDNBN3qhT3mGAsBOapnUxU6XioYiaL";
@@ -50,10 +56,21 @@ public class Auth
   string? username;
   string? password;
   bool anonUser;
+  bool qrLogin;
 
   string? storedRefreshToken;
   string? storedAccountName;
   string? storedGuardData;
+  bool loggingInWithStoredToken;
+
+  // results meaning the token itself is no good, not a temporary problem
+  static readonly HashSet<EResult> rejectedTokenResults = [
+    EResult.InvalidPassword,
+    EResult.AccessDenied,
+    EResult.Expired,
+    EResult.Revoked,
+    EResult.InvalidSignature,
+  ];
 
 
   public SteamUser GetSteamUser => isRunning ? steamUser : throw new InvalidOperationException("Not logged in");
@@ -67,13 +84,101 @@ public class Auth
     }
 
     creds_base_dir = Path.Combine(baseFolder, CREDS_FOLDER_NAME);
-
-    TryReadCredFile(CRED_FILENAME_REFRESH_TOKEN, out storedRefreshToken);
-    TryReadCredFile(CRED_FILENAME_ACCOUNT_NAME, out storedAccountName);
-    TryReadCredFile(CRED_FILENAME_GUARD_DATA, out storedGuardData);
+    MigrateLegacyCreds();
   }
 
-  public async Task<SteamUser.LoggedOnCallback> LoginAsync(string? username, string? password, bool anon = false)
+  // the account given by the user, otherwise the last one that logged in successfully
+  void LoadAccountCreds(string? requestedAccount)
+  {
+    storedRefreshToken = null;
+    storedAccountName = null;
+    storedGuardData = null;
+
+    var account = string.IsNullOrWhiteSpace(requestedAccount)
+      ? TryReadCredFile(creds_base_dir, CRED_FILENAME_LAST_ACCOUNT)
+      : requestedAccount;
+    if (string.IsNullOrWhiteSpace(account))
+    {
+      return;
+    }
+
+    var accountDir = GetAccountDir(account);
+    storedRefreshToken = TryReadCredFile(accountDir, CRED_FILENAME_REFRESH_TOKEN);
+    storedAccountName = TryReadCredFile(accountDir, CRED_FILENAME_ACCOUNT_NAME);
+    storedGuardData = TryReadCredFile(accountDir, CRED_FILENAME_GUARD_DATA);
+    if (string.IsNullOrEmpty(storedRefreshToken))
+    {
+      // a token without its account (or the other way around) can't be used
+      storedAccountName = null;
+    }
+  }
+
+  // deletes the stored login data of the given account, or of the last one if none is given
+  public bool Logout(string? account)
+  {
+    var lastAccount = TryReadCredFile(creds_base_dir, CRED_FILENAME_LAST_ACCOUNT);
+    account = string.IsNullOrWhiteSpace(account) ? lastAccount : account;
+    if (string.IsNullOrWhiteSpace(account))
+    {
+      return false;
+    }
+
+    bool deleted = false;
+    var accountDir = GetAccountDir(account);
+    if (Directory.Exists(accountDir))
+    {
+      Directory.Delete(accountDir, true);
+      deleted = true;
+    }
+
+    if (!string.IsNullOrEmpty(lastAccount) && GetAccountKey(lastAccount) == GetAccountKey(account))
+    {
+      File.Delete(Path.Combine(creds_base_dir, CRED_FILENAME_LAST_ACCOUNT));
+      deleted = true;
+    }
+
+    return deleted;
+  }
+
+  // Steam account names are case insensitive
+  static string GetAccountKey(string account) => Utils.SanitizeFilename(account.Trim().ToLowerInvariant());
+
+  string GetAccountDir(string account) => Path.Combine(creds_base_dir, GetAccountKey(account));
+
+  // older versions stored a single account directly in the creds folder, encrypted with a key from the source code
+  void MigrateLegacyCreds()
+  {
+    string[] legacyFiles = [CRED_FILENAME_REFRESH_TOKEN, CRED_FILENAME_ACCOUNT_NAME, CRED_FILENAME_GUARD_DATA];
+    if (!legacyFiles.Any(f => File.Exists(Path.Combine(creds_base_dir, f))))
+    {
+      return;
+    }
+
+    var account = TryReadCredFile(creds_base_dir, CRED_FILENAME_ACCOUNT_NAME);
+    if (!string.IsNullOrWhiteSpace(account))
+    {
+      var accountDir = GetAccountDir(account);
+      bool migrated = true;
+      foreach (var filename in legacyFiles)
+      {
+        var data = TryReadCredFile(creds_base_dir, filename);
+        migrated &= data is null || TryWriteCredFile(accountDir, filename, data);
+      }
+      migrated &= TryWriteCredFile(creds_base_dir, CRED_FILENAME_LAST_ACCOUNT, account);
+      if (!migrated)
+      {
+        return; // keep the old files, try again next time
+      }
+    }
+
+    // without an account name the old data is useless, remove it either way
+    foreach (var filename in legacyFiles)
+    {
+      File.Delete(Path.Combine(creds_base_dir, filename));
+    }
+  }
+
+  public async Task<SteamUser.LoggedOnCallback> LoginAsync(string? username, string? password, bool anon = false, bool qr = false)
   {
     if (isRunning)
     {
@@ -88,6 +193,11 @@ public class Auth
     this.username = username;
     this.password = password;
     anonUser = anon;
+    qrLogin = qr;
+    if (!anon)
+    {
+      LoadAccountCreds(username);
+    }
 
     // get the steamuser handler, which is used for logging on after successfully connecting
     steamUser = Client.Instance.GetSteamClient.GetHandler<SteamUser>() ?? throw new NullReferenceException("Couldn't get SteamUser instance");
@@ -154,6 +264,7 @@ public class Auth
     username = null;
     password = null;
     anonUser = false;
+    qrLogin = false;
   }
 
 
@@ -259,38 +370,83 @@ public class Auth
     return Encoding.UTF8.GetString(data);
   }
 
-  void TryReadCredFile(string filename, out string? result)
+  string? TryReadCredFile(string dir, string filename)
   {
     try
     {
-      var credFilepath = Path.Combine(creds_base_dir, filename);
+      var credFilepath = Path.Combine(dir, filename);
       if (!File.Exists(credFilepath))
       {
-        result = null;
-        return;
+        return null;
       }
 
-      result = DecryptString(File.ReadAllText(credFilepath), $"{CRED_FILE_PASSWORD}/{filename}");
+      var content = File.ReadAllText(credFilepath);
+      if (content.StartsWith(DPAPI_PREFIX, StringComparison.Ordinal))
+      {
+        if (!OperatingSystem.IsWindows())
+        {
+          return null;
+        }
+        var data = ProtectedData.Unprotect(
+          Convert.FromBase64String(content.Substring(DPAPI_PREFIX.Length)),
+          Encoding.UTF8.GetBytes(filename),
+          DataProtectionScope.CurrentUser
+        );
+        return Encoding.UTF8.GetString(data);
+      }
+
+      return DecryptString(content, $"{CRED_FILE_PASSWORD}/{filename}");
     }
     catch
     {
-      result = null;
+      return null;
     }
   }
 
-  void TryWriteCredFile(string filename, string? data)
+  bool TryWriteCredFile(string dir, string filename, string? data)
   {
     if (string.IsNullOrEmpty(data))
     {
-      return;
+      return false;
     }
 
     try
     {
-      Directory.CreateDirectory(creds_base_dir);
-      var credFilepath = Path.Combine(creds_base_dir, filename);
-      var result = EncryptString(data, $"{CRED_FILE_PASSWORD}/{filename}");
-      File.WriteAllText(credFilepath, result, Utils.Utf8EncodingNoBom);
+      Directory.CreateDirectory(dir);
+      var credFilepath = Path.Combine(dir, filename);
+      string content;
+      if (OperatingSystem.IsWindows())
+      {
+        var protectedData = ProtectedData.Protect(
+          Encoding.UTF8.GetBytes(data),
+          Encoding.UTF8.GetBytes(filename), // entropy, so one file can't be swapped for another
+          DataProtectionScope.CurrentUser
+        );
+        content = DPAPI_PREFIX + Convert.ToBase64String(protectedData);
+      }
+      else
+      {
+        content = EncryptString(data, $"{CRED_FILE_PASSWORD}/{filename}");
+      }
+
+      File.WriteAllText(credFilepath, content, Utils.Utf8EncodingNoBom);
+      if (!OperatingSystem.IsWindows())
+      {
+        File.SetUnixFileMode(credFilepath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+      }
+      return true;
+    }
+    catch
+    {
+      return false;
+    }
+  }
+
+  void TryDeleteCredFile(string dir, string filename)
+  {
+    try
+    {
+      File.Delete(Path.Combine(dir, filename));
     }
     catch
     {
@@ -302,9 +458,30 @@ public class Auth
 
   async Task<AuthPollResult?> AttemptCleanLogin(string? guardData)
   {
+    // the console authenticator blocks on stdin for Steam Guard codes, which never comes without a console
+    IAuthenticator authenticator = Console.IsInputRedirected
+      ? new NonInteractiveAuthenticator()
+      : new UserConsoleAuthenticator();
+
+    if (qrLogin)
+    {
+      var qrSession = await Client.Instance.GetSteamClient.Authentication.BeginAuthSessionViaQRAsync(new AuthSessionDetails
+      {
+        IsPersistentSession = PERSISTENT_LOGIN,
+        Authenticator = authenticator,
+      }).ConfigureAwait(false);
+
+      // Steam refreshes the challenge from time to time, the old code stops working then.
+      // SteamKit doesn't tell whether the code was already scanned, so say what the new one is for
+      qrSession.ChallengeURLChanged = () => PrintQrCode(qrSession.ChallengeURL, refreshed: true);
+      PrintQrCode(qrSession.ChallengeURL, refreshed: false);
+
+      return await qrSession.PollingWaitForResultAsync().ConfigureAwait(false);
+    }
+
     if (string.IsNullOrEmpty(username) || string.IsNullOrEmpty(password))
     {
-      throw new InvalidOperationException("Empty username or password");
+      throw new InvalidOperationException("No stored login for this account, login with -u <name> -p <password>, or with --qr using the Steam mobile app");
     }
 
     // Begin authenticating via credentials
@@ -317,16 +494,50 @@ public class Auth
       // See NewGuardData comment below
       GuardData = guardData,
 
-      /// <see cref="UserConsoleAuthenticator"/> is the default authenticator implemention provided by SteamKit
-      /// for ease of use which blocks the thread and asks for user input to enter the code.
-      /// However, if you require special handling (e.g. you have the TOTP secret and can generate codes on the fly),
-      /// you can implement your own <see cref="SteamKit2.Authentication.IAuthenticator"/>.
-      Authenticator = new UserConsoleAuthenticator(),
+      Authenticator = authenticator,
     }).ConfigureAwait(false);
 
     // Starting polling Steam for authentication response
     var pollResponse = await authSession.PollingWaitForResultAsync().ConfigureAwait(false);
     return pollResponse;
+  }
+
+  static void PrintQrCode(string url, bool refreshed)
+  {
+    using var qrGenerator = new QRCodeGenerator();
+    using var qrCodeData = qrGenerator.CreateQrCode(url, QRCodeGenerator.ECCLevel.L);
+    using var qrCode = new AsciiQRCode(qrCodeData);
+    // the block characters get garbled with the default code page when the output is redirected
+    Console.OutputEncoding = Encoding.UTF8;
+    Console.WriteLine();
+    Console.WriteLine(refreshed
+      ? "Steam refreshed the QR code, the previous one no longer works. Already scanned it? Then just confirm in the app, nothing else to do:"
+      : "Scan this QR code with the Steam mobile app to login:");
+    foreach (var line in qrCode.GetLineByLineGraphic(1, drawQuietZones: true))
+    {
+      Console.WriteLine(line);
+    }
+    // lets a calling program draw the QR code itself
+    Console.WriteLine($"QR code link: {url}");
+    Console.WriteLine();
+  }
+
+  // used when there is no console to type a Steam Guard code into, a mobile app confirmation still works
+  sealed class NonInteractiveAuthenticator : IAuthenticator
+  {
+    static Task<string> NoConsole() => throw new InvalidOperationException(
+      "Steam Guard code needed, but there is no console to type it in. Run the tool in a terminal, or login with --qr"
+    );
+
+    public Task<string> GetDeviceCodeAsync(bool previousCodeWasIncorrect) => NoConsole();
+
+    public Task<string> GetEmailCodeAsync(string email, bool previousCodeWasIncorrect) => NoConsole();
+
+    public Task<bool> AcceptDeviceConfirmationAsync()
+    {
+      Console.WriteLine("Confirm the login in the Steam mobile app");
+      return Task.FromResult(true);
+    }
   }
 
   void StoreNewLoginData(AuthPollResult? pollResponse)
@@ -336,30 +547,30 @@ public class Auth
       throw new InvalidOperationException("Empty auth response");
     }
 
+    storedAccountName = !string.IsNullOrEmpty(pollResponse.AccountName)
+      ? pollResponse.AccountName
+      : username;
+    if (string.IsNullOrEmpty(storedAccountName))
+    {
+      return; // nowhere to store it, it's still used for this session
+    }
+
+    var accountDir = GetAccountDir(storedAccountName);
+    TryWriteCredFile(accountDir, CRED_FILENAME_ACCOUNT_NAME, storedAccountName);
+
     if (!string.IsNullOrEmpty(pollResponse.NewGuardData))
     {
       // When using certain two factor methods (such as email 2fa), guard data may be provided by Steam
       // for use in future authentication sessions to avoid triggering 2FA again (this works similarly to the old sentry file system).
       // Do note that this guard data is also a JWT token and has an expiration date.
       storedGuardData = pollResponse.NewGuardData;
-      TryWriteCredFile(CRED_FILENAME_GUARD_DATA, storedGuardData);
+      TryWriteCredFile(accountDir, CRED_FILENAME_GUARD_DATA, storedGuardData);
     }
 
     if (!string.IsNullOrEmpty(pollResponse.RefreshToken))
     {
       storedRefreshToken = pollResponse.RefreshToken;
-      TryWriteCredFile(CRED_FILENAME_REFRESH_TOKEN, storedRefreshToken);
-    }
-
-    if (!string.IsNullOrEmpty(pollResponse.AccountName))
-    {
-      storedAccountName = pollResponse.AccountName;
-      TryWriteCredFile(CRED_FILENAME_ACCOUNT_NAME, storedAccountName);
-    }
-    else if (!string.IsNullOrEmpty(username))
-    {
-      storedAccountName = username;
-      TryWriteCredFile(CRED_FILENAME_ACCOUNT_NAME, storedAccountName);
+      TryWriteCredFile(accountDir, CRED_FILENAME_REFRESH_TOKEN, storedRefreshToken);
     }
   }
 
@@ -389,6 +600,7 @@ public class Auth
 
   async Task RealLogin()
   {
+    loggingInWithStoredToken = !string.IsNullOrEmpty(storedRefreshToken);
     if (string.IsNullOrEmpty(storedRefreshToken)) // if we don't have a previous refresh token to use for later logins
     {
       try
@@ -418,7 +630,7 @@ public class Auth
       }
 
       storedAccountName = username;
-      TryWriteCredFile(CRED_FILENAME_ACCOUNT_NAME, storedAccountName);
+      TryWriteCredFile(GetAccountDir(storedAccountName), CRED_FILENAME_ACCOUNT_NAME, storedAccountName);
     }
 
     // parse the JWT access token to see the scope and expiration date.
@@ -441,6 +653,12 @@ public class Auth
 
     if (callback.Result != EResult.OK)
     {
+      // Steam rejected the stored token, remove it from disk too, otherwise every later run would try it first again
+      if (loggingInWithStoredToken && !string.IsNullOrEmpty(storedAccountName) && rejectedTokenResults.Contains(callback.Result))
+      {
+        TryDeleteCredFile(GetAccountDir(storedAccountName), CRED_FILENAME_REFRESH_TOKEN);
+      }
+
       if (callback.Result == EResult.TryAnotherCM) // timeout for 2FA/email auth
       {
         activeLogin.TrySetException(new InvalidOperationException($"Unable to login (timeout), result={callback.Result}, extended result={callback.ExtendedResult}"));
@@ -458,6 +676,12 @@ public class Auth
     // save the current cellid somewhere. if we lose our saved server list, we can use this when retrieving
     // servers from the Steam Directory.
     Client.Instance.TryWriteLastCellId(callback.CellID);
+
+    if (!anonUser && !string.IsNullOrEmpty(storedAccountName))
+    {
+      // used when no account is given next time
+      TryWriteCredFile(creds_base_dir, CRED_FILENAME_LAST_ACCOUNT, storedAccountName);
+    }
 
     activeLogin.TrySetResult(callback);
   }
