@@ -1,0 +1,70 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="console.gen.emu.cfg.MainWindow"
+        Title="gen.emu.sharp"
+        Width="980" Height="760" MinWidth="640" MinHeight="480">
+  <DockPanel Margin="12">
+
+    <StackPanel DockPanel.Dock="Top" Spacing="10">
+
+      <HeaderedContentControl Header="Login">
+        <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="6">
+          <TextBlock Grid.Row="0" Grid.Column="0" Text="Account" VerticalAlignment="Center" />
+          <AutoCompleteBox Grid.Row="0" Grid.Column="1" x:Name="AccountBox" FilterMode="StartsWith"
+                           PlaceholderText="empty = last used account" />
+          <Button Grid.Row="0" Grid.Column="2" x:Name="LogoutButton" Content="Log out" />
+
+          <TextBlock Grid.Row="1" Grid.Column="0" Text="Password" VerticalAlignment="Center" />
+          <TextBox Grid.Row="1" Grid.Column="1" x:Name="PasswordBox" PasswordChar="•"
+                   PlaceholderText="only needed for a new login without QR code" />
+
+          <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Spacing="16">
+            <CheckBox x:Name="QrCheck" Content="New login with QR code (Steam mobile app)" />
+            <CheckBox x:Name="AnonCheck" Content="Anonymous (very limited)" />
+          </StackPanel>
+        </Grid>
+      </HeaderedContentControl>
+
+      <HeaderedContentControl Header="Apps">
+        <TextBox x:Name="AppIdsBox" PlaceholderText="AppIDs, separated by spaces or commas, e.g. 480 1167630" />
+      </HeaderedContentControl>
+
+      <HeaderedContentControl Header="Options">
+        <WrapPanel ItemSpacing="16" LineSpacing="4">
+          <CheckBox x:Name="IconsCheck" Content="Icons" />
+          <CheckBox x:Name="ImagesCheck" Content="Images" />
+          <CheckBox x:Name="ScreenshotsCheck" Content="Screenshots" />
+          <CheckBox x:Name="ThumbsCheck" Content="Screenshot thumbnails" />
+          <CheckBox x:Name="VideoCheck" Content="Video" />
+          <CheckBox x:Name="InvIconsCheck" Content="Inventory icons (slow)" />
+          <CheckBox x:Name="InvIconsLargeCheck" Content="Large inventory icons (slow)" />
+          <CheckBox x:Name="NoNetCheck" Content="Disable networking in the emu" />
+          <CheckBox x:Name="NoCloudDirsCheck" Content="Don't create cloud save dirs" />
+          <CheckBox x:Name="FromBackupCheck" Content="From backup" />
+          <CheckBox x:Name="OfflineCheck" Content="Offline (backup only)" />
+          <CheckBox x:Name="VerboseCheck" Content="Verbose log" />
+        </WrapPanel>
+      </HeaderedContentControl>
+
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <Button x:Name="StartButton" Content="Generate" Classes="accent" />
+        <Button x:Name="CancelButton" Content="Cancel" IsEnabled="False" />
+        <TextBlock x:Name="StatusText" VerticalAlignment="Center" />
+      </StackPanel>
+    </StackPanel>
+
+    <WrapPanel DockPanel.Dock="Bottom" x:Name="ResultsPanel" ItemSpacing="8" LineSpacing="4" Margin="0,8,0,0" />
+
+    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="0,10,0,0">
+      <TextBox Grid.Column="0" x:Name="LogBox" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap"
+               FontFamily="Consolas,Menlo,DejaVu Sans Mono,monospace" FontSize="12" />
+      <StackPanel Grid.Column="1" x:Name="QrPanel" IsVisible="False" Width="280" Spacing="8">
+        <TextBlock x:Name="QrText" TextWrapping="Wrap" />
+        <Border Background="White" Padding="8">
+          <Image x:Name="QrImage" Width="260" Height="260" />
+        </Border>
+      </StackPanel>
+    </Grid>
+
+  </DockPanel>
+</Window>

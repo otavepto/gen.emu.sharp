@@ -75,6 +75,18 @@ public class Auth
 
   public SteamUser GetSteamUser => isRunning ? steamUser : throw new InvalidOperationException("Not logged in");
 
+  // set by --codes-from-stdin, used when another program (the GUI) runs the tool
+  public bool ReadCodesFromStdin { get; set; }
+
+  // the lines a calling program looks for on stdout
+  public const string QR_LINK_PREFIX = "QR code link: ";
+  public const string CODE_PROMPT_PREFIX = "[gen.emu] Steam Guard code needed: ";
+  public const string CODE_PROMPT_RETRY_SUFFIX = " (previous code was wrong)";
+  public const string CODE_KIND_DEVICE = "app";
+  public const string CODE_KIND_EMAIL = "email";
+  // name of the env var a calling program can pass the password in, so it doesn't show up in the process list
+  public const string PASSWORD_ENV_VAR = "GEN_EMU_PASSWORD";
+
 
   public void Init(string baseFolder)
   {
@@ -459,8 +471,9 @@ public class Auth
   async Task<AuthPollResult?> AttemptCleanLogin(string? guardData)
   {
     // the console authenticator blocks on stdin for Steam Guard codes, which never comes without a console
-    IAuthenticator authenticator = Console.IsInputRedirected
-      ? new NonInteractiveAuthenticator()
+    IAuthenticator authenticator =
+      ReadCodesFromStdin ? new StdinAuthenticator()
+      : Console.IsInputRedirected ? new NonInteractiveAuthenticator()
       : new UserConsoleAuthenticator();
 
     if (qrLogin)
@@ -518,8 +531,31 @@ public class Auth
       Console.WriteLine(line);
     }
     // lets a calling program draw the QR code itself
-    Console.WriteLine($"QR code link: {url}");
+    Console.WriteLine($"{QR_LINK_PREFIX}{url}");
     Console.WriteLine();
+  }
+
+  // for a calling program (the GUI): asks for the code with one marker line on stdout, reads the answer from stdin
+  sealed class StdinAuthenticator : IAuthenticator
+  {
+    static async Task<string> AskAsync(string kind, bool previousCodeWasIncorrect)
+    {
+      Console.WriteLine($"{CODE_PROMPT_PREFIX}{kind}{(previousCodeWasIncorrect ? CODE_PROMPT_RETRY_SUFFIX : "")}");
+      var code = (await Console.In.ReadLineAsync().ConfigureAwait(false))?.Trim();
+      return string.IsNullOrEmpty(code)
+        ? throw new InvalidOperationException("No Steam Guard code was entered")
+        : code;
+    }
+
+    public Task<string> GetDeviceCodeAsync(bool previousCodeWasIncorrect) => AskAsync(CODE_KIND_DEVICE, previousCodeWasIncorrect);
+
+    public Task<string> GetEmailCodeAsync(string email, bool previousCodeWasIncorrect) => AskAsync($"{CODE_KIND_EMAIL}:{email}", previousCodeWasIncorrect);
+
+    public Task<bool> AcceptDeviceConfirmationAsync()
+    {
+      Console.WriteLine("Confirm the login in the Steam mobile app");
+      return Task.FromResult(true);
+    }
   }
 
   // used when there is no console to type a Steam Guard code into, a mobile app confirmation still works

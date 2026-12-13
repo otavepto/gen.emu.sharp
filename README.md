@@ -13,6 +13,15 @@ A rewrite of the [generate_emu_config](https://gitlab.com/Mr_Goldberg/goldberg_e
 * Extend built-in owners IDs by adding them to a file called `top_owners_ids.txt`, each ID on a separate line
 * Download various media assets for each app: backgrounds, icons, screenshots, inventory items images, ...
 
+## GUI
+Start `console.gen.emu.cfg` without any arguments (e.g. by double clicking it) to get a window instead of the console:
+* enter the AppIDs, tick the options and press `Generate`, the log is shown in the window
+* login with a stored account, a password (Steam Guard codes are asked in a dialog) or a QR code shown in the window
+* `Log out` deletes the stored login of the account
+* after a run, a button per app opens its generated `steam_settings` folder
+
+The GUI runs the same exe with the matching command line for every run, so the results are the same as with the console.
+
 ## Example
 * console.gen.emu.cfg
   ```shell

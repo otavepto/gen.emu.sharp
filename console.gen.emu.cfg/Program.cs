@@ -23,6 +23,19 @@ IGenerator[] generators = [
   new MediaAssetsGenerator(),
 ];
 
+// started without any arguments (e.g. double click): show the GUI instead
+if (args.Length == 0)
+{
+  GuiLauncher.Run();
+  return;
+}
+
+// a calling program reads our output, use UTF-8 so app names etc. arrive intact
+if (Console.IsOutputRedirected)
+{
+  Console.OutputEncoding = Encoding.UTF8;
+}
+
 ToolArgs.Instance.ParseCmdline(args);
 
 if (!string.IsNullOrEmpty(ToolArgs.Instance.HelpText))
@@ -180,7 +193,9 @@ async Task OnlineLoginAsync()
   // otherwise we won't get any callbacks/callresults
   UserStatsCustomHandler.RegisterHandler(Client.Instance.GetSteamClient);
 
-  var res = await Auth.Instance.LoginAsync(ToolArgs.Instance.GetOptions.Username, ToolArgs.Instance.GetOptions.Password, ToolArgs.Instance.GetOptions.AnonLogin, ToolArgs.Instance.GetOptions.QrLogin).ConfigureAwait(false);
+  Auth.Instance.ReadCodesFromStdin = ToolArgs.Instance.GetOptions.CodesFromStdin;
+  var password = ToolArgs.Instance.GetOptions.Password ?? Environment.GetEnvironmentVariable(Auth.PASSWORD_ENV_VAR);
+  var res = await Auth.Instance.LoginAsync(ToolArgs.Instance.GetOptions.Username, password, ToolArgs.Instance.GetOptions.AnonLogin, ToolArgs.Instance.GetOptions.QrLogin).ConfigureAwait(false);
 
   Log.Instance.Write(Log.Kind.Info, "Connected!");
 
