@@ -471,9 +471,10 @@ public class Auth
         Authenticator = authenticator,
       }).ConfigureAwait(false);
 
-      // Steam refreshes the challenge from time to time, the old code stops working then
-      qrSession.ChallengeURLChanged = () => PrintQrCode(qrSession.ChallengeURL);
-      PrintQrCode(qrSession.ChallengeURL);
+      // Steam refreshes the challenge from time to time, the old code stops working then.
+      // SteamKit doesn't tell whether the code was already scanned, so say what the new one is for
+      qrSession.ChallengeURLChanged = () => PrintQrCode(qrSession.ChallengeURL, refreshed: true);
+      PrintQrCode(qrSession.ChallengeURL, refreshed: false);
 
       return await qrSession.PollingWaitForResultAsync().ConfigureAwait(false);
     }
@@ -501,7 +502,7 @@ public class Auth
     return pollResponse;
   }
 
-  static void PrintQrCode(string url)
+  static void PrintQrCode(string url, bool refreshed)
   {
     using var qrGenerator = new QRCodeGenerator();
     using var qrCodeData = qrGenerator.CreateQrCode(url, QRCodeGenerator.ECCLevel.L);
@@ -509,7 +510,9 @@ public class Auth
     // the block characters get garbled with the default code page when the output is redirected
     Console.OutputEncoding = Encoding.UTF8;
     Console.WriteLine();
-    Console.WriteLine("Scan this QR code with the Steam mobile app to login:");
+    Console.WriteLine(refreshed
+      ? "Steam refreshed the QR code, the previous one no longer works. Already scanned it? Then just confirm in the app, nothing else to do:"
+      : "Scan this QR code with the Steam mobile app to login:");
     foreach (var line in qrCode.GetLineByLineGraphic(1, drawQuietZones: true))
     {
       Console.WriteLine(line);
