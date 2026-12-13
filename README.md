@@ -15,6 +15,9 @@ A rewrite of the [generate_emu_config](https://gitlab.com/Mr_Goldberg/goldberg_e
 
 ## GUI
 Start `console.gen.emu.cfg` without any arguments (e.g. by double clicking it) to get a window instead of the console:
+
+![GUI after a run](docs/gui.png)
+
 * enter the AppIDs, tick the options and press `Generate`, the log is shown in the window
 * login with a stored account, a password (Steam Guard codes are asked in a dialog) or a QR code shown in the window
 * `Log out` deletes the stored login of the account
