@@ -258,7 +258,12 @@ async Task GetAllAppInfoAsync(AppInfoModel appModel)
     Log.Instance.Write(Log.Kind.Debug, $"skipping top reviewers");
   }
 
-  if (!ToolArgs.Instance.GetOptions.SkipStatsAndAchievements && !isRestoreFromBackup)
+  if (ToolArgs.Instance.GetOptions.AnonLogin && !ToolArgs.Instance.GetOptions.SkipStatsAndAchievements && !isRestoreFromBackup)
+  {
+    // Steam never answers the stats schema request of an anonymous account, every owner ID would just time out
+    Log.Instance.Write(Log.Kind.Warning, $"skipping stats & achievements schema, anonymous logins can't get it");
+  }
+  else if (!ToolArgs.Instance.GetOptions.SkipStatsAndAchievements && !isRestoreFromBackup)
   {
     await GetStatsAndAchievementsSchemaAsync(appModel).ConfigureAwait(false);
   }
