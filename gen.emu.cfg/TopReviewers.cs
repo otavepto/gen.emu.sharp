@@ -37,7 +37,7 @@ public static class TopReviewers
           ["filter"] =  "all",
           ["language"] =  "all",
           //["day_range"] =  365, // causes a problem for appid 730
-          ["cursor"] =  '*',
+          ["cursor"] =  "*", // a char would be serialized with quotes ("*"), which Steam rejects
           ["review_type"] =  "all",
           ["purchase_type"] =  "all",
           ["num_per_page"] =  maxCount,
